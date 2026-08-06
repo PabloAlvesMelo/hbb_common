@@ -243,6 +243,21 @@ pub fn gen_version() {
         format!("#[allow(dead_code)]\npub const BUILD_DATE: &str = \"{build_date}\";\n").as_bytes(),
     )
     .ok();
+    // numero de commits do git ate o HEAD atual - rastreabilidade (qual codigo
+    // exato gerou este binario), mesma convencao do Kronus Backup (v2.0.1-123).
+    // "0" se nao for um repo git ou o git nao estiver disponivel (ex: build em
+    // ambiente sem .git, como um tarball de release).
+    let build_commit_count = std::process::Command::new("git")
+        .args(["rev-list", "--count", "HEAD"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+        .unwrap_or_else(|| "0".to_owned());
+    file.write_all(
+        format!("#[allow(dead_code)]\npub const BUILD_COMMIT_COUNT: &str = \"{build_commit_count}\";\n").as_bytes(),
+    )
+    .ok();
     file.sync_all().ok();
 }
 
