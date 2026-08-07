@@ -2846,6 +2846,13 @@ pub fn is_disable_installation() -> bool {
 pub fn option2bool(option: &str, value: &str) -> bool {
     if option.starts_with("enable-") {
         value != "N"
+    } else if option == keys::OPTION_ALLOW_LINUX_HEADLESS {
+        // Ativo por padrao (usuario ainda pode desligar setando "N") - as demais
+        // opcoes "allow-*" continuam exigindo "Y" explicito por seguranca, mas
+        // essa e' so um modo de captura de tela, sem risco de seguranca em ficar
+        // ligada de fabrica; antes so funcionava se o usuario ligasse na mao, o
+        // que na pratica nunca acontecia em instalacao nova.
+        value != "N"
     } else if option.starts_with("allow-")
         || option == "stop-service"
         || option == keys::OPTION_DIRECT_SERVER
