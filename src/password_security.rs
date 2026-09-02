@@ -50,14 +50,24 @@ fn verification_method() -> VerificationMethod {
     }
 }
 
+// O padrao passou de 6 para 10 em [2026-09-02], a pedido do usuario. Vale so' pra quem
+// NUNCA escolheu: a opcao so' e' gravada quando alguem clica num dos radios, entao
+// maquina com escolha explicita de 6 continua em 6 (nao ha como distinguir "nunca mexeu"
+// de "escolheu 6" depois do fato). Nao troca a senha em uso - o novo tamanho vale a
+// partir da proxima geracao.
+//
+// ATENCAO: este default esta repetido em outros DOIS lugares, que precisam concordar,
+// senao a tela mostra um numero e a senha sai com outro:
+//   flutter/lib/models/server_model.dart   (radio do desktop)
+//   flutter/lib/mobile/widgets/dialog.dart (dialogo do mobile)
 pub fn temporary_password_length() -> usize {
     let length = Config::get_option("temporary-password-length");
-    if length == "8" {
+    if length == "6" {
+        6
+    } else if length == "8" {
         8
-    } else if length == "10" {
-        10
     } else {
-        6 // default
+        10 // default
     }
 }
 
