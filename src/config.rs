@@ -130,14 +130,45 @@ const CHARS: &[char] = &[
 // pra gerar um build extra apontado pra outro ambiente (ex.: LOCAL, 192.168.2.222)
 // sem editar este arquivo nem afetar o build "de fabrica" (PILOTO), que continua
 // usando o default abaixo quando a env var nao e' setada. Ver build-windows.ps1.
+//
+// [2026-11-26] 1.4.20 / servidor novo (pos-incidente): hbbs/hbbr em rs.sc.sgsistemas.com.br
+// (sem proxy do Cloudflare), chave gerada no servidor novo (copia em privado\servidor-novo).
+// O servidor antigo (sgconnect.sgsistemas.com.br) e a chave dele estao APOSENTADOS - ver
+// SERVIDORES_APOSENTADOS / Config::descartar_config_aposentada.
 pub const RENDEZVOUS_SERVERS: &[&str] = &[match option_env!("SCONNECT_RENDEZVOUS_SERVERS") {
     Some(s) => s,
-    None => "sgconnect.sgsistemas.com.br",
+    None => "rs.sc.sgsistemas.com.br",
 }];
 pub const RS_PUB_KEY: &str = match option_env!("SCONNECT_RS_PUB_KEY") {
     Some(s) => s,
-    None => "clCWWMtdqjHl5CO8Oxb+tsoJh2F7MleP8Z89pimmaa4=",
+    None => "goNu8VPwK3aUcRbZKzisAQUyKstoH9UJgyb8Y7kdml4=",
 };
+/// API do painel (agentes): HTTPS atras do Cloudflare, nome proprio. Antes era derivada do
+/// rendezvous (`http://<rendezvous>:8787`, sem criptografia).
+pub const API_SERVER: &str = match option_env!("SCONNECT_API_SERVER") {
+    Some(s) => s,
+    None => "https://api-sc.sgsistemas.com.br",
+};
+
+/// Servidores e chaves aposentados. Configuracao gravada na maquina que aponte pra eles e'
+/// descartada no inicio do programa: sem isso, a maquina que recebe a 1.4.20 por cima de
+/// uma versao antiga continuaria falando, em silencio, com o servidor antigo (o valor
+/// gravado tem prioridade sobre o padrao do build).
+pub const SERVIDORES_APOSENTADOS: &[&str] = &["sgconnect.sgsistemas.com.br"];
+pub const CHAVES_APOSENTADAS: &[&str] = &["clCWWMtdqjHl5CO8Oxb+tsoJh2F7MleP8Z89pimmaa4="];
+
+pub fn aponta_para_aposentado(valor: &str) -> bool {
+    let v = valor.to_ascii_lowercase();
+    SERVIDORES_APOSENTADOS.iter().any(|s| v.contains(&s.to_ascii_lowercase()))
+        || CHAVES_APOSENTADAS.iter().any(|k| valor.contains(k))
+}
+
+/// O servidor guardado como "o mais rapido" (cache de latencia, gravado sozinho pelo app)
+/// so' vale se for um dos servidores atuais. Cache de outro build/servidor e' ignorado.
+pub fn cache_de_latencia_vale(cache: &str, atuais: &[String]) -> bool {
+    let host = |s: &str| s.split(':').next().unwrap_or("").trim().to_ascii_lowercase();
+    !cache.is_empty() && atuais.iter().any(|a| host(a) == host(cache))
+}
 
 pub const RENDEZVOUS_PORT: i32 = 21116;
 pub const RELAY_PORT: i32 = 21117;
@@ -938,7 +969,11 @@ impl Config {
             rendezvous_server = PROD_RENDEZVOUS_SERVER.read().unwrap().clone();
         }
         if rendezvous_server.is_empty() {
-            rendezvous_server = CONFIG2.read().unwrap().rendezvous_server.clone();
+            // cache de latencia so' se for um dos servidores atuais (ver cache_de_latencia_vale)
+            let cache = CONFIG2.read().unwrap().rendezvous_server.clone();
+            if cache_de_latencia_vale(&cache, &Self::get_rendezvous_servers()) {
+                rendezvous_server = cache;
+            }
         }
         if rendezvous_server.is_empty() {
             rendezvous_server = Self::get_rendezvous_servers()
@@ -1293,6 +1328,27 @@ impl Config {
             }
             config.store();
         }
+    }
+
+    /// Descarta configuracao gravada que aponte para servidor/chave aposentados (ver
+    /// SERVIDORES_APOSENTADOS). Chamada no inicio do programa; idempotente. Devolve as
+    /// opcoes limpas (para log).
+    pub fn descartar_config_aposentada() -> Vec<String> {
+        let mut limpas = Vec::new();
+        for k in ["custom-rendezvous-server", "api-server", "relay-server", "key", "rendezvous-servers"] {
+            let v = Self::get_option(k);
+            if !v.is_empty() && aponta_para_aposentado(&v) {
+                Self::set_option(k.to_owned(), "".to_owned());
+                limpas.push(k.to_owned());
+            }
+        }
+        let mut config = CONFIG2.write().unwrap();
+        if aponta_para_aposentado(&config.rendezvous_server) {
+            config.rendezvous_server.clear();
+            config.store();
+            limpas.push("rendezvous_server (cache)".to_owned());
+        }
+        limpas
     }
 
     pub fn update_id() {
@@ -4040,5 +4096,42 @@ mod tests {
         let non_service_root = Config::ipc_path_for_uid(ROOT_UID, "");
         let non_service_user = Config::ipc_path_for_uid(USER_UID, "");
         assert_ne!(non_service_root, non_service_user);
+    }
+}
+
+#[cfg(test)]
+mod tests_servidor_novo {
+    use super::*;
+
+    #[test]
+    fn padrao_do_build_e_o_servidor_novo() {
+        if option_env!("SCONNECT_RENDEZVOUS_SERVERS").is_none() {
+            assert_eq!(RENDEZVOUS_SERVERS, &["rs.sc.sgsistemas.com.br"]);
+            assert_eq!(RS_PUB_KEY, "goNu8VPwK3aUcRbZKzisAQUyKstoH9UJgyb8Y7kdml4=");
+        }
+        if option_env!("SCONNECT_API_SERVER").is_none() {
+            assert_eq!(API_SERVER, "https://api-sc.sgsistemas.com.br");
+        }
+        assert!(!aponta_para_aposentado(RENDEZVOUS_SERVERS[0]));
+        assert!(!aponta_para_aposentado(RS_PUB_KEY));
+    }
+
+    #[test]
+    fn reconhece_servidor_e_chave_aposentados() {
+        assert!(aponta_para_aposentado("sgconnect.sgsistemas.com.br"));
+        assert!(aponta_para_aposentado("SGCONNECT.sgsistemas.com.br:21116"));
+        assert!(aponta_para_aposentado("http://sgconnect.sgsistemas.com.br:8787"));
+        assert!(aponta_para_aposentado("clCWWMtdqjHl5CO8Oxb+tsoJh2F7MleP8Z89pimmaa4="));
+        assert!(!aponta_para_aposentado(""));
+        assert!(!aponta_para_aposentado("192.168.2.222"));
+    }
+
+    #[test]
+    fn cache_de_latencia_so_do_servidor_atual() {
+        let atuais = vec!["rs.sc.sgsistemas.com.br".to_owned()];
+        assert!(cache_de_latencia_vale("rs.sc.sgsistemas.com.br:21116", &atuais));
+        assert!(!cache_de_latencia_vale("sgconnect.sgsistemas.com.br:21116", &atuais), "servidor antigo");
+        assert!(!cache_de_latencia_vale("127.0.0.1:23454", &atuais), "resto de build de teste");
+        assert!(!cache_de_latencia_vale("", &atuais));
     }
 }
