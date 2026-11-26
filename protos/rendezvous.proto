@@ -100,6 +100,10 @@ message RegisterPk {
   bytes pk = 3;
   string old_id = 4;
   bool no_register_device = 5;
+  // SConnect (Fase 3): assinatura Ed25519, feita com a chave da maquina, sobre
+  // (id, uuid, pk) - ver registro_assinado.rs. O hbbs recusa registro sem ela
+  // (agente antigo). Numero alto pra nao colidir com campos futuros do RustDesk.
+  bytes signature = 100;
 }
 
 message RegisterPkResponse {
